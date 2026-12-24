@@ -66,6 +66,14 @@ export const EXPENSE_CATEGORIES: Category[] = [
     bgColor: '#EFF6FF',
   },
   {
+    id: 'exp_debt',
+    name: 'Thanh toán nợ',
+    type: 'expense',
+    icon: 'card-outline',
+    color: '#4338CA',
+    bgColor: '#EEF2FF',
+  },
+  {
     id: 'exp_other',
     name: 'Chi khác',
     type: 'expense',
