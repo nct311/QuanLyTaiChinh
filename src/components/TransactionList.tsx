@@ -1,29 +1,30 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SHADOWS } from '../constants/theme';
 import { ALL_CATEGORIES } from '../constants/categories';
 import { Category, DayGroup, Transaction } from '../types/finance';
-import {
-  formatDateHeaderVi,
-  formatShortDateVi,
-  formatVND,
-} from '../utils/format';
+import { formatDateHeaderVi, formatVND } from '../utils/format';
 import { triggerLightHaptic } from '../utils/haptics';
+import { SwipeableTransactionRow } from './SwipeableTransactionRow';
 
 interface TransactionListProps {
   dayGroups: DayGroup[];
   customCategories: Category[];
-  onPressTransaction: (tx: Transaction) => void;
+  onEditTransaction: (tx: Transaction) => void;
+  onDeleteTransaction: (tx: Transaction) => void;
   onPressEmptyAdd: () => void;
 }
 
 export const TransactionList: React.FC<TransactionListProps> = ({
   dayGroups,
   customCategories,
-  onPressTransaction,
+  onEditTransaction,
+  onDeleteTransaction,
   onPressEmptyAdd,
 }) => {
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+
   const resolveCategory = (categoryId: string): Category => {
     return (
       ALL_CATEGORIES.find((c) => c.id === categoryId) ||
@@ -64,6 +65,10 @@ export const TransactionList: React.FC<TransactionListProps> = ({
 
   return (
     <View style={styles.listWrap}>
+      <Text style={styles.swipeHint}>
+        Vuốt sang trái trên mỗi ghi chép để Sửa hoặc Xóa nhanh
+      </Text>
+
       {dayGroups.map((group) => {
         const dayNet = group.totalIncome + group.totalTopUp - group.totalExpense;
         return (
@@ -100,72 +105,21 @@ export const TransactionList: React.FC<TransactionListProps> = ({
             </View>
 
             <View style={[styles.dayCard, SHADOWS.card]}>
-              {group.transactions.map((tx, idx) => {
-                const cat = resolveCategory(tx.categoryId);
-                const isLast = idx === group.transactions.length - 1;
-                const amountColor =
-                  tx.type === 'income'
-                    ? COLORS.income
-                    : tx.type === 'topup'
-                    ? COLORS.topup
-                    : COLORS.textPrimary;
-                const sign = tx.type === 'expense' ? '-' : '+';
-
-                return (
-                  <TouchableOpacity
-                    key={tx.id}
-                    style={[styles.txRow, !isLast && styles.txRowDivider]}
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      triggerLightHaptic();
-                      onPressTransaction(tx);
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.iconCircle,
-                        { backgroundColor: cat.bgColor },
-                      ]}
-                    >
-                      <Ionicons name={cat.icon} size={20} color={cat.color} />
-                    </View>
-
-                    <View style={styles.txBody}>
-                      <Text style={styles.txNote} numberOfLines={2}>
-                        {tx.note}
-                      </Text>
-                      <View style={styles.txMetaRow}>
-                        <View
-                          style={[
-                            styles.catBadge,
-                            { backgroundColor: cat.bgColor },
-                          ]}
-                        >
-                          <Text style={[styles.catBadgeText, { color: cat.color }]}>
-                            {cat.name}
-                          </Text>
-                        </View>
-                        <Text style={styles.txDateMeta}>
-                          {formatShortDateVi(tx.date)}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.txRight}>
-                      <Text style={[styles.txAmount, { color: amountColor }]}>
-                        {formatVND(tx.amount, sign)}
-                      </Text>
-                      <Text style={styles.txTypeHint}>
-                        {tx.type === 'income'
-                          ? 'Khoản thu'
-                          : tx.type === 'topup'
-                          ? 'Ví mô phỏng'
-                          : 'Khoản chi'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
+              {group.transactions.map((tx, idx) => (
+                <SwipeableTransactionRow
+                  key={tx.id}
+                  transaction={tx}
+                  category={resolveCategory(tx.categoryId)}
+                  isLast={idx === group.transactions.length - 1}
+                  isOpen={openRowId === tx.id}
+                  onOpen={(id) => setOpenRowId(id)}
+                  onClose={(id) =>
+                    setOpenRowId((prev) => (prev === id ? null : prev))
+                  }
+                  onEdit={onEditTransaction}
+                  onDelete={onDeleteTransaction}
+                />
+              ))}
             </View>
           </View>
         );
@@ -176,7 +130,14 @@ export const TransactionList: React.FC<TransactionListProps> = ({
 
 const styles = StyleSheet.create({
   listWrap: {
-    gap: 16,
+    gap: 14,
+  },
+  swipeHint: {
+    fontSize: 12,
+    color: COLORS.textTertiary,
+    textAlign: 'center',
+    marginTop: -4,
+    marginBottom: -4,
   },
   daySection: {
     gap: 8,
@@ -210,66 +171,6 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: 20,
     overflow: 'hidden',
-  },
-  txRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 12,
-  },
-  txRowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
-  },
-  iconCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  txBody: {
-    flex: 1,
-    gap: 5,
-  },
-  txNote: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-    lineHeight: 20,
-  },
-  txMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  catBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  catBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  txDateMeta: {
-    fontSize: 11,
-    color: COLORS.textTertiary,
-    fontWeight: '500',
-  },
-  txRight: {
-    alignItems: 'flex-end',
-    gap: 3,
-  },
-  txAmount: {
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  txTypeHint: {
-    fontSize: 11,
-    color: COLORS.textTertiary,
-    fontWeight: '500',
   },
   emptyCard: {
     backgroundColor: COLORS.surface,

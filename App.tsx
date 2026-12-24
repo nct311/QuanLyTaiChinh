@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 
 import { COLORS, SHADOWS } from './src/constants/theme';
@@ -63,6 +64,8 @@ function MainScreen() {
   const [txModalInitialType, setTxModalInitialType] =
     useState<TransactionType>('expense');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [deletedTx, setDeletedTx] = useState<Transaction | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -179,6 +182,27 @@ function MainScreen() {
     },
     [transactions, persistTransactions]
   );
+
+  const handleSwipeDelete = useCallback(
+    (tx: Transaction) => {
+      const next = transactions.filter((item) => item.id !== tx.id);
+      persistTransactions(next);
+      setDeletedTx(tx);
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = setTimeout(() => {
+        setDeletedTx(null);
+      }, 4500);
+    },
+    [transactions, persistTransactions]
+  );
+
+  const handleUndoDelete = useCallback(() => {
+    if (!deletedTx) return;
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    triggerLightHaptic();
+    persistTransactions([deletedTx, ...transactions]);
+    setDeletedTx(null);
+  }, [deletedTx, transactions, persistTransactions]);
 
   const handleResetAllData = useCallback(() => {
     persistTransactions([]);
@@ -389,7 +413,8 @@ function MainScreen() {
               <TransactionList
                 dayGroups={dayGroups}
                 customCategories={customCategories}
-                onPressTransaction={openEditTransaction}
+                onEditTransaction={openEditTransaction}
+                onDeleteTransaction={handleSwipeDelete}
                 onPressEmptyAdd={() => openNewTransaction('expense')}
               />
             </>
@@ -471,6 +496,21 @@ function MainScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Floating Undo Toast after Swipe-Delete */}
+        {deletedTx && (
+          <View style={[styles.undoToast, SHADOWS.floating]}>
+            <Text style={styles.undoToastText} numberOfLines={1}>
+              Đã xóa "{deletedTx.note}"
+            </Text>
+            <TouchableOpacity
+              onPress={handleUndoDelete}
+              style={styles.undoActionBtn}
+            >
+              <Text style={styles.undoActionText}>Hoàn tác</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Modals */}
         <TopUpModal
           visible={topUpVisible}
@@ -497,9 +537,11 @@ function MainScreen() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <MainScreen />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <MainScreen />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -703,5 +745,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -24,
+  },
+  undoToast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: Platform.OS === 'ios' ? 92 : 76,
+    backgroundColor: COLORS.heroBg,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  undoToastText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#F8FAFC',
+  },
+  undoActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.2)',
+  },
+  undoActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#38BDF8',
   },
 });
