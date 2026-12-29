@@ -2,20 +2,28 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SHADOWS } from '../constants/theme';
-import { LedgerSummary } from '../types/finance';
+import { LedgerSummary, Wallet } from '../types/finance';
 import { formatVND } from '../utils/format';
 import { triggerLightHaptic } from '../utils/haptics';
 
 interface BalanceCardProps {
   summary: LedgerSummary;
+  activeWallet: Wallet | null; // null = Tất cả ví
+  walletCount: number;
+  canTransfer: boolean;
   onPressTopUp: () => void;
+  onPressTransfer: () => void;
   onPressAddIncome: () => void;
   onPressAddExpense: () => void;
 }
 
 export const BalanceCard: React.FC<BalanceCardProps> = ({
   summary,
+  activeWallet,
+  walletCount,
+  canTransfer,
   onPressTopUp,
+  onPressTransfer,
   onPressAddIncome,
   onPressAddExpense,
 }) => {
@@ -26,8 +34,16 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     <View style={[styles.container, SHADOWS.hero]}>
       <View style={styles.topRow}>
         <View style={styles.badge}>
-          <Ionicons name="wallet-outline" size={14} color="#38BDF8" />
-          <Text style={styles.badgeText}>Ví mô phỏng • Không thanh toán thật</Text>
+          <Ionicons
+            name={activeWallet ? activeWallet.icon : 'layers-outline'}
+            size={14}
+            color={activeWallet ? '#38BDF8' : '#A5B4FC'}
+          />
+          <Text style={styles.badgeText}>
+            {activeWallet
+              ? `Ví: ${activeWallet.name}`
+              : `Tổng tài sản • ${walletCount} ví`}
+          </Text>
         </View>
 
         <TouchableOpacity
@@ -46,7 +62,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.balanceLabel}>Số dư hiện tại</Text>
+      <Text style={styles.balanceLabel}>
+        {activeWallet ? `Số dư ví ${activeWallet.name}` : 'Tổng số dư tất cả ví'}
+      </Text>
       <Text
         style={[styles.balanceValue, isNegative && styles.negativeBalance]}
         numberOfLines={1}
@@ -59,7 +77,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
         <View style={styles.warningBanner}>
           <Ionicons name="information-circle-outline" size={15} color="#FDA4AF" />
           <Text style={styles.warningText}>
-            Chi tiêu đang vượt số dư. Bạn có thể nạp thêm tiền mô phỏng vào ví.
+            Chi tiêu đang vượt số dư. Bạn có thể nạp thêm tiền mô phỏng hoặc chuyển từ ví khác.
           </Text>
         </View>
       )}
@@ -102,8 +120,27 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
           }}
         >
           <Ionicons name="add-circle-outline" size={18} color="#0284C7" />
-          <Text style={[styles.actionText, { color: '#0369A1' }]}>Nạp tiền</Text>
+          <Text style={[styles.actionText, { color: '#0369A1' }]} numberOfLines={1}>
+            Nạp tiền
+          </Text>
         </TouchableOpacity>
+
+        {canTransfer && (
+          <TouchableOpacity
+            id="btn-open-transfer"
+            style={[styles.actionBtn, styles.actionTransfer]}
+            activeOpacity={0.85}
+            onPress={() => {
+              triggerLightHaptic();
+              onPressTransfer();
+            }}
+          >
+            <Ionicons name="swap-horizontal" size={18} color="#4F46E5" />
+            <Text style={[styles.actionText, { color: '#4338CA' }]} numberOfLines={1}>
+              Chuyển ví
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           id="btn-open-income"
@@ -115,7 +152,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
           }}
         >
           <Ionicons name="arrow-down-outline" size={18} color="#059669" />
-          <Text style={[styles.actionText, { color: '#047857' }]}>Ghi Thu</Text>
+          <Text style={[styles.actionText, { color: '#047857' }]} numberOfLines={1}>
+            Ghi Thu
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -128,7 +167,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
           }}
         >
           <Ionicons name="arrow-up-outline" size={18} color="#FFFFFF" />
-          <Text style={[styles.actionText, { color: '#FFFFFF' }]}>Ghi Chi</Text>
+          <Text style={[styles.actionText, { color: '#FFFFFF' }]} numberOfLines={1}>
+            Ghi Chi
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -223,19 +264,23 @@ const styles = StyleSheet.create({
   },
   actionsRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   actionBtn: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
+    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
     borderRadius: 14,
   },
   actionTopUp: {
     backgroundColor: '#E0F2FE',
+  },
+  actionTransfer: {
+    backgroundColor: '#EEF2FF',
   },
   actionIncome: {
     backgroundColor: '#D1FAE5',
@@ -244,7 +289,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E11D48',
   },
   actionText: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
   },
 });

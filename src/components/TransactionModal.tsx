@@ -18,7 +18,13 @@ import {
   INCOME_CATEGORIES,
   TOPUP_CATEGORY,
 } from '../constants/categories';
-import { Category, IoniconName, Transaction, TransactionType } from '../types/finance';
+import {
+  Category,
+  IoniconName,
+  Transaction,
+  TransactionType,
+  Wallet,
+} from '../types/finance';
 import {
   formatNumberInput,
   formatShortDateVi,
@@ -35,12 +41,15 @@ interface TransactionModalProps {
   initialType: TransactionType;
   editingTransaction: Transaction | null;
   customCategories: Category[];
+  wallets: Wallet[];
+  defaultWalletId: string;
   onClose: () => void;
   onSave: (data: {
     id?: string;
     type: TransactionType;
     amount: number;
     categoryId: string;
+    walletId: string;
     note: string;
     date: string;
   }) => void;
@@ -81,12 +90,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   initialType,
   editingTransaction,
   customCategories,
+  wallets,
+  defaultWalletId,
   onClose,
   onSave,
   onDelete,
   onCreateCategory,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
+  const [walletId, setWalletId] = useState<string>(defaultWalletId);
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayKey());
@@ -117,6 +129,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
       if (editingTransaction) {
         setType(editingTransaction.type);
+        setWalletId(
+          wallets.some((w) => w.id === editingTransaction.walletId)
+            ? editingTransaction.walletId
+            : wallets[0]?.id || ''
+        );
         setAmountStr(formatNumberInput(String(editingTransaction.amount)));
         setNote(editingTransaction.note);
         setDate(editingTransaction.date);
@@ -124,6 +141,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       } else {
         const startType = initialType === 'topup' ? 'expense' : initialType;
         setType(startType);
+        const validWalletId = wallets.some((w) => w.id === defaultWalletId)
+          ? defaultWalletId
+          : wallets[0]?.id || '';
+        setWalletId(validWalletId);
         setAmountStr('');
         setNote('');
         setDate(getTodayKey());
@@ -134,7 +155,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setCategoryId(defaultCat);
       }
     }
-  }, [visible, editingTransaction, initialType]);
+  }, [visible, editingTransaction, initialType, defaultWalletId, wallets]);
 
   const handleSwitchType = (nextType: 'expense' | 'income') => {
     triggerLightHaptic();
@@ -195,6 +216,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       type,
       amount: parsedAmount,
       categoryId: categoryId || availableCategories[0].id,
+      walletId: walletId || wallets[0]?.id || 'wallet_cash',
       note: cleanNote,
       date,
     });
@@ -352,6 +374,50 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </View>
 
             {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+            {/* Wallet selector */}
+            <Text style={styles.sectionLabel}>
+              {isIncome
+                ? 'Nhận vào ví nào?'
+                : isTopUp
+                ? 'Ví được nạp'
+                : 'Chi từ ví nào?'}
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.walletChipsRow}
+            >
+              {wallets.map((w) => {
+                const active = w.id === walletId;
+                return (
+                  <TouchableOpacity
+                    key={w.id}
+                    style={[
+                      styles.walletChip,
+                      active && {
+                        borderColor: w.color,
+                        backgroundColor: w.bgColor,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setWalletId(w.id);
+                    }}
+                  >
+                    <Ionicons name={w.icon} size={15} color={w.color} />
+                    <Text
+                      style={[
+                        styles.walletChipText,
+                        active && { color: w.color, fontWeight: '700' },
+                      ]}
+                    >
+                      {w.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
             {/* Note: Về cái gì */}
             <Text style={styles.sectionLabel}>
@@ -789,6 +855,26 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     fontWeight: '600',
     marginBottom: 12,
+  },
+  walletChipsRow: {
+    gap: 8,
+    paddingBottom: 14,
+  },
+  walletChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  walletChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   noteInput: {
     backgroundColor: COLORS.surfaceSubtle,

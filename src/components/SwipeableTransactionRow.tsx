@@ -9,7 +9,7 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
-import { Category, Transaction } from '../types/finance';
+import { Category, Transaction, Wallet } from '../types/finance';
 import { formatShortDateVi, formatVND } from '../utils/format';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../utils/haptics';
 
@@ -19,6 +19,9 @@ const TOTAL_ACTIONS_WIDTH = ACTION_BUTTON_WIDTH * 2; // 148px
 interface SwipeableTransactionRowProps {
   transaction: Transaction;
   category: Category;
+  wallet?: Wallet;
+  toWallet?: Wallet;
+  selectedWalletId: string;
   isLast: boolean;
   isOpen: boolean;
   onOpen: (id: string) => void;
@@ -30,6 +33,9 @@ interface SwipeableTransactionRowProps {
 export const SwipeableTransactionRow: React.FC<SwipeableTransactionRowProps> = ({
   transaction,
   category,
+  wallet,
+  toWallet,
+  selectedWalletId,
   isLast,
   isOpen,
   onOpen,
@@ -92,13 +98,53 @@ export const SwipeableTransactionRow: React.FC<SwipeableTransactionRowProps> = (
     [isOpen, transaction.id, onOpen, onClose, translateX]
   );
 
-  const amountColor =
-    transaction.type === 'income'
+  const isTransfer = transaction.type === 'transfer';
+  const isIncomingTransfer =
+    isTransfer &&
+    selectedWalletId !== 'all' &&
+    transaction.toWalletId === selectedWalletId;
+  const isOutgoingTransfer =
+    isTransfer &&
+    selectedWalletId !== 'all' &&
+    transaction.walletId === selectedWalletId;
+
+  const amountColor = isTransfer
+    ? isIncomingTransfer
       ? COLORS.income
-      : transaction.type === 'topup'
-      ? COLORS.topup
-      : COLORS.textPrimary;
-  const sign = transaction.type === 'expense' ? '-' : '+';
+      : isOutgoingTransfer
+      ? COLORS.textPrimary
+      : '#4F46E5'
+    : transaction.type === 'income'
+    ? COLORS.income
+    : transaction.type === 'topup'
+    ? COLORS.topup
+    : COLORS.textPrimary;
+
+  const sign: '+' | '-' | undefined = isTransfer
+    ? isIncomingTransfer
+      ? '+'
+      : isOutgoingTransfer
+      ? '-'
+      : undefined
+    : transaction.type === 'expense'
+    ? '-'
+    : '+';
+
+  const typeHint = isTransfer
+    ? isIncomingTransfer
+      ? `Từ ${wallet?.name || 'ví khác'}`
+      : isOutgoingTransfer
+      ? `Sang ${toWallet?.name || 'ví khác'}`
+      : 'Chuyển ví'
+    : transaction.type === 'income'
+    ? 'Khoản thu'
+    : transaction.type === 'topup'
+    ? 'Nạp ví'
+    : 'Khoản chi';
+
+  const walletTagText = isTransfer
+    ? `${wallet?.name || 'Ví'} → ${toWallet?.name || 'Ví'}`
+    : wallet?.name;
 
   const handleRowPress = () => {
     if (isOpen) {
@@ -186,9 +232,18 @@ export const SwipeableTransactionRow: React.FC<SwipeableTransactionRowProps> = (
                     {category.name}
                   </Text>
                 </View>
-                <Text style={styles.txDateMeta}>
-                  {formatShortDateVi(transaction.date)}
-                </Text>
+                {walletTagText && (selectedWalletId === 'all' || isTransfer) && (
+                  <View style={styles.walletBadge}>
+                    <Ionicons
+                      name={wallet?.icon || 'wallet-outline'}
+                      size={10}
+                      color={COLORS.textSecondary}
+                    />
+                    <Text style={styles.walletBadgeText} numberOfLines={1}>
+                      {walletTagText}
+                    </Text>
+                  </View>
+                )}
               </View>
             </View>
 
@@ -196,13 +251,7 @@ export const SwipeableTransactionRow: React.FC<SwipeableTransactionRowProps> = (
               <Text style={[styles.txAmount, { color: amountColor }]}>
                 {formatVND(transaction.amount, sign)}
               </Text>
-              <Text style={styles.txTypeHint}>
-                {transaction.type === 'income'
-                  ? 'Khoản thu'
-                  : transaction.type === 'topup'
-                  ? 'Ví mô phỏng'
-                  : 'Khoản chi'}
-              </Text>
+              <Text style={styles.txTypeHint}>{typeHint}</Text>
             </View>
           </TouchableOpacity>
         </Animated.View>
@@ -276,7 +325,8 @@ const styles = StyleSheet.create({
   txMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   catBadge: {
     paddingHorizontal: 8,
@@ -286,6 +336,23 @@ const styles = StyleSheet.create({
   catBadgeText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  walletBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    maxWidth: 140,
+  },
+  walletBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
   },
   txDateMeta: {
     fontSize: 11,

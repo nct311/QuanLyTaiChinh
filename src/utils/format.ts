@@ -98,26 +98,89 @@ export function shiftMonthKey(monthKey: string, delta: number): string {
   return `${ny}-${nm}`;
 }
 
-export function computeSummary(transactions: Transaction[]): LedgerSummary {
+export function computeSummary(
+  transactions: Transaction[],
+  walletId?: string
+): LedgerSummary {
   let totalIncome = 0;
   let totalExpense = 0;
   let totalTopUp = 0;
+  let transferNet = 0;
+
+  const filterByWallet = Boolean(walletId && walletId !== 'all');
 
   for (const tx of transactions) {
-    if (tx.type === 'income') totalIncome += tx.amount;
-    else if (tx.type === 'expense') totalExpense += tx.amount;
-    else if (tx.type === 'topup') totalTopUp += tx.amount;
+    if (filterByWallet) {
+      if (tx.type === 'transfer') {
+        if (tx.walletId === walletId && tx.toWalletId !== walletId) {
+          transferNet -= tx.amount;
+        } else if (tx.toWalletId === walletId && tx.walletId !== walletId) {
+          transferNet += tx.amount;
+        }
+        continue;
+      }
+
+      if (tx.walletId !== walletId) continue;
+
+      if (tx.type === 'income') totalIncome += tx.amount;
+      else if (tx.type === 'expense') totalExpense += tx.amount;
+      else if (tx.type === 'topup') totalTopUp += tx.amount;
+    } else {
+      if (tx.type === 'income') totalIncome += tx.amount;
+      else if (tx.type === 'expense') totalExpense += tx.amount;
+      else if (tx.type === 'topup') totalTopUp += tx.amount;
+      // transfers across wallets are net-zero in total net worth
+    }
   }
 
   return {
-    balance: totalTopUp + totalIncome - totalExpense,
+    balance: totalTopUp + totalIncome - totalExpense + transferNet,
     totalIncome,
     totalExpense,
     totalTopUp,
   };
 }
 
-export function groupTransactionsByDay(transactions: Transaction[]): DayGroup[] {
+export function computeWalletBalances(
+  transactions: Transaction[],
+  walletIds: string[]
+): Record<string, number> {
+  const balances: Record<string, number> = {};
+  for (const id of walletIds) {
+    balances[id] = 0;
+  }
+
+  for (const tx of transactions) {
+    if (tx.type === 'income' || tx.type === 'topup') {
+      balances[tx.walletId] = (balances[tx.walletId] || 0) + tx.amount;
+    } else if (tx.type === 'expense') {
+      balances[tx.walletId] = (balances[tx.walletId] || 0) - tx.amount;
+    } else if (tx.type === 'transfer') {
+      balances[tx.walletId] = (balances[tx.walletId] || 0) - tx.amount;
+      if (tx.toWalletId) {
+        balances[tx.toWalletId] = (balances[tx.toWalletId] || 0) + tx.amount;
+      }
+    }
+  }
+
+  return balances;
+}
+
+export function transactionBelongsToWallet(
+  tx: Transaction,
+  walletId: string
+): boolean {
+  if (!walletId || walletId === 'all') return true;
+  if (tx.type === 'transfer') {
+    return tx.walletId === walletId || tx.toWalletId === walletId;
+  }
+  return tx.walletId === walletId;
+}
+
+export function groupTransactionsByDay(
+  transactions: Transaction[],
+  selectedWalletId?: string
+): DayGroup[] {
   const sorted = [...transactions].sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
     return b.createdAt - a.createdAt;
@@ -141,6 +204,13 @@ export function groupTransactionsByDay(transactions: Transaction[]): DayGroup[] 
     if (tx.type === 'income') group.totalIncome += tx.amount;
     else if (tx.type === 'expense') group.totalExpense += tx.amount;
     else if (tx.type === 'topup') group.totalTopUp += tx.amount;
+    else if (tx.type === 'transfer' && selectedWalletId && selectedWalletId !== 'all') {
+      if (tx.toWalletId === selectedWalletId && tx.walletId !== selectedWalletId) {
+        group.totalIncome += tx.amount;
+      } else if (tx.walletId === selectedWalletId && tx.toWalletId !== selectedWalletId) {
+        group.totalExpense += tx.amount;
+      }
+    }
   }
 
   return Array.from(map.values());

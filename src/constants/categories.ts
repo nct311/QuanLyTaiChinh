@@ -143,15 +143,26 @@ export const TOPUP_CATEGORY: Category = {
   bgColor: '#F0F9FF',
 };
 
+export const TRANSFER_CATEGORY: Category = {
+  id: 'transfer_wallet',
+  name: 'Chuyển giữa ví',
+  type: 'transfer',
+  icon: 'swap-horizontal-outline',
+  color: '#6366F1',
+  bgColor: '#EEF2FF',
+};
+
 export const ALL_CATEGORIES: Category[] = [
   ...EXPENSE_CATEGORIES,
   ...INCOME_CATEGORIES,
   TOPUP_CATEGORY,
+  TRANSFER_CATEGORY,
 ];
 
 export function getCategoriesByType(type: TransactionType): Category[] {
   if (type === 'expense') return EXPENSE_CATEGORIES;
   if (type === 'income') return INCOME_CATEGORIES;
+  if (type === 'transfer') return [TRANSFER_CATEGORY];
   return [TOPUP_CATEGORY];
 }
 

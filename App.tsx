@@ -16,29 +16,44 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 
 import { COLORS, SHADOWS } from './src/constants/theme';
-import { Category, Transaction, TransactionType } from './src/types/finance';
+import { ALL_WALLETS_ID, DEFAULT_WALLET_ID } from './src/constants/wallets';
+import {
+  Category,
+  Transaction,
+  TransactionType,
+  Wallet,
+} from './src/types/finance';
 import {
   loadCustomCategories,
+  loadSelectedWalletId,
   loadTransactions,
+  loadWallets,
   saveCustomCategories,
+  saveSelectedWalletId,
   saveTransactions,
+  saveWallets,
 } from './src/storage/financeStorage';
 import {
   computeSummary,
+  computeWalletBalances,
   formatMonthLabelVi,
   getMonthKey,
   getTodayKey,
   groupTransactionsByDay,
   shiftMonthKey,
+  transactionBelongsToWallet,
 } from './src/utils/format';
 import { triggerLightHaptic } from './src/utils/haptics';
 import { BalanceCard } from './src/components/BalanceCard';
+import { WalletSwitcher } from './src/components/WalletSwitcher';
+import { WalletManagerModal } from './src/components/WalletManagerModal';
+import { TransferModal } from './src/components/TransferModal';
 import { TopUpModal } from './src/components/TopUpModal';
 import { TransactionModal } from './src/components/TransactionModal';
 import { TransactionList } from './src/components/TransactionList';
 import { CategorySummaryView } from './src/components/CategorySummaryView';
 
-type FilterType = 'all' | 'expense' | 'income' | 'topup';
+type FilterType = 'all' | 'expense' | 'income' | 'topup' | 'transfer';
 type ActiveTab = 'ledger' | 'categories';
 
 function MainScreen() {
@@ -46,6 +61,8 @@ function MainScreen() {
   const isDesktopWeb = Platform.OS === 'web' && width > 520;
 
   const [loading, setLoading] = useState(true);
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [selectedWalletId, setSelectedWalletId] = useState<string>(ALL_WALLETS_ID);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [customCategories, setCustomCategories] = useState<Category[]>([]);
 
@@ -59,6 +76,10 @@ function MainScreen() {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Modals
+  const [walletManagerVisible, setWalletManagerVisible] = useState(false);
+  const [walletManagerCreateMode, setWalletManagerCreateMode] = useState(false);
+  const [transferVisible, setTransferVisible] = useState(false);
+  const [editingTransfer, setEditingTransfer] = useState<Transaction | null>(null);
   const [topUpVisible, setTopUpVisible] = useState(false);
   const [txModalVisible, setTxModalVisible] = useState(false);
   const [txModalInitialType, setTxModalInitialType] =
@@ -69,27 +90,82 @@ function MainScreen() {
 
   useEffect(() => {
     (async () => {
-      const [loadedTx, loadedCats] = await Promise.all([
-        loadTransactions(),
+      const loadedWallets = await loadWallets();
+      const fallbackWalletId = loadedWallets[0]?.id || DEFAULT_WALLET_ID;
+      const [loadedTx, loadedCats, savedWalletId] = await Promise.all([
+        loadTransactions(fallbackWalletId),
         loadCustomCategories(),
+        loadSelectedWalletId(),
       ]);
+
+      const validSelected =
+        savedWalletId === ALL_WALLETS_ID ||
+        loadedWallets.some((w) => w.id === savedWalletId)
+          ? savedWalletId
+          : ALL_WALLETS_ID;
+
+      setWallets(loadedWallets);
+      setSelectedWalletId(validSelected);
       setTransactions(loadedTx);
       setCustomCategories(loadedCats);
       setLoading(false);
     })();
   }, []);
 
-  // Overall wallet summary (balance is cumulative across all dates)
-  const overallSummary = useMemo(
-    () => computeSummary(transactions),
+  const activeWallet = useMemo(
+    () =>
+      selectedWalletId === ALL_WALLETS_ID
+        ? null
+        : wallets.find((w) => w.id === selectedWalletId) || null,
+    [wallets, selectedWalletId]
+  );
+
+  const defaultActionWalletId = useMemo(
+    () =>
+      selectedWalletId !== ALL_WALLETS_ID &&
+      wallets.some((w) => w.id === selectedWalletId)
+        ? selectedWalletId
+        : wallets[0]?.id || DEFAULT_WALLET_ID,
+    [selectedWalletId, wallets]
+  );
+
+  // Per-wallet balances
+  const walletBalances = useMemo(
+    () =>
+      computeWalletBalances(
+        transactions,
+        wallets.map((w) => w.id)
+      ),
+    [transactions, wallets]
+  );
+
+  const totalAllBalance = useMemo(
+    () => computeSummary(transactions, ALL_WALLETS_ID).balance,
     [transactions]
+  );
+
+  // Summary for active wallet (or all wallets combined)
+  const overallSummary = useMemo(
+    () => computeSummary(transactions, selectedWalletId),
+    [transactions, selectedWalletId]
+  );
+
+  // Transactions filtered by selected wallet
+  const walletTransactions = useMemo(
+    () =>
+      transactions.filter((tx) =>
+        transactionBelongsToWallet(tx, selectedWalletId)
+      ),
+    [transactions, selectedWalletId]
   );
 
   // Period-filtered transactions (by month or all time)
   const periodTransactions = useMemo(() => {
-    if (showAllMonths) return transactions;
-    return transactions.filter((tx) => getMonthKey(tx.date) === selectedMonth);
-  }, [transactions, showAllMonths, selectedMonth]);
+    if (showAllMonths) return walletTransactions;
+    return walletTransactions.filter(
+      (tx) => getMonthKey(tx.date) === selectedMonth
+    );
+  }, [walletTransactions, showAllMonths, selectedMonth]);
 
   // Filtered by type & search note for ledger view
   const visibleTransactions = useMemo(() => {
@@ -104,8 +180,8 @@ function MainScreen() {
   }, [periodTransactions, filterType, searchQuery]);
 
   const dayGroups = useMemo(
-    () => groupTransactionsByDay(visibleTransactions),
-    [visibleTransactions]
+    () => groupTransactionsByDay(visibleTransactions, selectedWalletId),
+    [visibleTransactions, selectedWalletId]
   );
 
   const persistTransactions = useCallback((next: Transaction[]) => {
@@ -113,13 +189,104 @@ function MainScreen() {
     saveTransactions(next).catch(() => {});
   }, []);
 
+  const persistWallets = useCallback((next: Wallet[]) => {
+    setWallets(next);
+    saveWallets(next).catch(() => {});
+  }, []);
+
+  const handleSelectWallet = useCallback((walletId: string) => {
+    setSelectedWalletId(walletId);
+    saveSelectedWalletId(walletId).catch(() => {});
+  }, []);
+
+  const handleCreateWallet = useCallback(
+    (walletData: Omit<Wallet, 'id' | 'createdAt'>, initialBalance: number) => {
+      const created: Wallet = {
+        ...walletData,
+        id: `wallet_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: Date.now(),
+      };
+      const nextWallets = [...wallets, created];
+      persistWallets(nextWallets);
+
+      if (initialBalance > 0) {
+        const initTx: Transaction = {
+          id: `topup_init_${Date.now()}`,
+          type: 'topup',
+          amount: initialBalance,
+          categoryId: 'topup_wallet',
+          walletId: created.id,
+          note: `Số dư ban đầu ví ${created.name}`,
+          date: getTodayKey(),
+          createdAt: Date.now(),
+        };
+        persistTransactions([initTx, ...transactions]);
+      }
+
+      handleSelectWallet(created.id);
+    },
+    [wallets, transactions, persistWallets, persistTransactions, handleSelectWallet]
+  );
+
+  const handleUpdateWallet = useCallback(
+    (updated: Wallet) => {
+      const next = wallets.map((w) => (w.id === updated.id ? updated : w));
+      persistWallets(next);
+    },
+    [wallets, persistWallets]
+  );
+
+  const handleDeleteWallet = useCallback(
+    (walletId: string, reassignToWalletId?: string) => {
+      if (wallets.length <= 1) return;
+      const nextWallets = wallets.filter((w) => w.id !== walletId);
+      persistWallets(nextWallets);
+
+      if (reassignToWalletId) {
+        const nextTx = transactions
+          .map((tx) => {
+            let nextWalletId = tx.walletId === walletId ? reassignToWalletId : tx.walletId;
+            let nextToWalletId =
+              tx.toWalletId === walletId ? reassignToWalletId : tx.toWalletId;
+            return {
+              ...tx,
+              walletId: nextWalletId,
+              toWalletId: nextToWalletId,
+            };
+          })
+          .filter(
+            (tx) => !(tx.type === 'transfer' && tx.walletId === tx.toWalletId)
+          );
+        persistTransactions(nextTx);
+      } else {
+        const nextTx = transactions.filter(
+          (tx) => tx.walletId !== walletId && tx.toWalletId !== walletId
+        );
+        persistTransactions(nextTx);
+      }
+
+      if (selectedWalletId === walletId) {
+        handleSelectWallet(ALL_WALLETS_ID);
+      }
+    },
+    [
+      wallets,
+      transactions,
+      selectedWalletId,
+      persistWallets,
+      persistTransactions,
+      handleSelectWallet,
+    ]
+  );
+
   const handleConfirmTopUp = useCallback(
-    (amount: number, note: string, date: string) => {
+    (amount: number, note: string, date: string, walletId: string) => {
       const newTx: Transaction = {
         id: `topup_${Date.now()}`,
         type: 'topup',
         amount,
         categoryId: 'topup_wallet',
+        walletId: walletId || defaultActionWalletId,
         note,
         date,
         createdAt: Date.now(),
@@ -127,6 +294,57 @@ function MainScreen() {
       persistTransactions([newTx, ...transactions]);
       if (!showAllMonths && getMonthKey(date) !== selectedMonth) {
         setSelectedMonth(getMonthKey(date));
+      }
+    },
+    [
+      transactions,
+      persistTransactions,
+      showAllMonths,
+      selectedMonth,
+      defaultActionWalletId,
+    ]
+  );
+
+  const handleConfirmTransfer = useCallback(
+    (data: {
+      id?: string;
+      fromWalletId: string;
+      toWalletId: string;
+      amount: number;
+      note: string;
+      date: string;
+    }) => {
+      if (data.id) {
+        const updated = transactions.map((tx) =>
+          tx.id === data.id
+            ? {
+                ...tx,
+                walletId: data.fromWalletId,
+                toWalletId: data.toWalletId,
+                amount: data.amount,
+                note: data.note,
+                date: data.date,
+              }
+            : tx
+        );
+        persistTransactions(updated);
+      } else {
+        const created: Transaction = {
+          id: `transfer_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          type: 'transfer',
+          amount: data.amount,
+          categoryId: 'transfer_wallet',
+          walletId: data.fromWalletId,
+          toWalletId: data.toWalletId,
+          note: data.note,
+          date: data.date,
+          createdAt: Date.now(),
+        };
+        persistTransactions([created, ...transactions]);
+      }
+
+      if (!showAllMonths && getMonthKey(data.date) !== selectedMonth) {
+        setSelectedMonth(getMonthKey(data.date));
       }
     },
     [transactions, persistTransactions, showAllMonths, selectedMonth]
@@ -138,6 +356,7 @@ function MainScreen() {
       type: TransactionType;
       amount: number;
       categoryId: string;
+      walletId: string;
       note: string;
       date: string;
     }) => {
@@ -149,6 +368,7 @@ function MainScreen() {
                 type: data.type,
                 amount: data.amount,
                 categoryId: data.categoryId,
+                walletId: data.walletId,
                 note: data.note,
                 date: data.date,
               }
@@ -161,6 +381,7 @@ function MainScreen() {
           type: data.type,
           amount: data.amount,
           categoryId: data.categoryId,
+          walletId: data.walletId,
           note: data.note,
           date: data.date,
           createdAt: Date.now(),
@@ -224,9 +445,24 @@ function MainScreen() {
   };
 
   const openEditTransaction = (tx: Transaction) => {
+    if (tx.type === 'transfer') {
+      setEditingTransfer(tx);
+      setTransferVisible(true);
+      return;
+    }
     setEditingTx(tx);
     setTxModalInitialType(tx.type);
     setTxModalVisible(true);
+  };
+
+  const openWalletManager = (createMode = false) => {
+    setWalletManagerCreateMode(createMode);
+    setWalletManagerVisible(true);
+  };
+
+  const openNewTransfer = () => {
+    setEditingTransfer(null);
+    setTransferVisible(true);
   };
 
   if (loading) {
@@ -258,14 +494,17 @@ function MainScreen() {
           </View>
 
           <TouchableOpacity
+            id="btn-manage-wallets"
             style={styles.headerWalletBtn}
             onPress={() => {
               triggerLightHaptic();
-              setTopUpVisible(true);
+              openWalletManager(false);
             }}
           >
             <Ionicons name="wallet-outline" size={16} color={COLORS.accent} />
-            <Text style={styles.headerWalletText}>Ví mô phỏng</Text>
+            <Text style={styles.headerWalletText}>
+              Quản lý ví ({wallets.length})
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -275,10 +514,25 @@ function MainScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Multi-Wallet Horizontal Switcher */}
+          <WalletSwitcher
+            wallets={wallets}
+            selectedWalletId={selectedWalletId}
+            walletBalances={walletBalances}
+            totalBalance={totalAllBalance}
+            onSelectWallet={handleSelectWallet}
+            onPressAddWallet={() => openWalletManager(true)}
+            onPressManageWallets={() => openWalletManager(false)}
+          />
+
           {/* Wallet Balance & Quick Actions */}
           <BalanceCard
             summary={overallSummary}
+            activeWallet={activeWallet}
+            walletCount={wallets.length}
+            canTransfer={wallets.length >= 2}
             onPressTopUp={() => setTopUpVisible(true)}
+            onPressTransfer={openNewTransfer}
             onPressAddIncome={() => openNewTransaction('income')}
             onPressAddExpense={() => openNewTransaction('expense')}
           />
@@ -378,9 +632,10 @@ function MainScreen() {
                 {(
                   [
                     { key: 'all', label: 'Tất cả' },
-                    { key: 'expense', label: 'Khoản chi' },
-                    { key: 'income', label: 'Khoản thu' },
+                    { key: 'expense', label: 'Chi' },
+                    { key: 'income', label: 'Thu' },
                     { key: 'topup', label: 'Nạp ví' },
+                    { key: 'transfer', label: 'Chuyển' },
                   ] as Array<{ key: FilterType; label: string }>
                 ).map((pill) => {
                   const active = filterType === pill.key;
@@ -413,6 +668,8 @@ function MainScreen() {
               <TransactionList
                 dayGroups={dayGroups}
                 customCategories={customCategories}
+                wallets={wallets}
+                selectedWalletId={selectedWalletId}
                 onEditTransaction={openEditTransaction}
                 onDeleteTransaction={handleSwipeDelete}
                 onPressEmptyAdd={() => openNewTransaction('expense')}
@@ -512,9 +769,39 @@ function MainScreen() {
         )}
 
         {/* Modals */}
+        <WalletManagerModal
+          visible={walletManagerVisible}
+          startInCreateMode={walletManagerCreateMode}
+          wallets={wallets}
+          transactions={transactions}
+          walletBalances={walletBalances}
+          selectedWalletId={selectedWalletId}
+          onClose={() => setWalletManagerVisible(false)}
+          onSelectWallet={handleSelectWallet}
+          onCreateWallet={handleCreateWallet}
+          onUpdateWallet={handleUpdateWallet}
+          onDeleteWallet={handleDeleteWallet}
+        />
+
+        <TransferModal
+          visible={transferVisible}
+          wallets={wallets}
+          walletBalances={walletBalances}
+          defaultFromWalletId={defaultActionWalletId}
+          editingTransfer={editingTransfer}
+          onClose={() => {
+            setTransferVisible(false);
+            setEditingTransfer(null);
+          }}
+          onConfirmTransfer={handleConfirmTransfer}
+          onDeleteTransfer={handleDeleteTransaction}
+        />
+
         <TopUpModal
           visible={topUpVisible}
-          currentBalance={overallSummary.balance}
+          wallets={wallets}
+          walletBalances={walletBalances}
+          defaultWalletId={defaultActionWalletId}
           onClose={() => setTopUpVisible(false)}
           onConfirmTopUp={handleConfirmTopUp}
           onResetAllData={handleResetAllData}
@@ -525,6 +812,8 @@ function MainScreen() {
           initialType={txModalInitialType}
           editingTransaction={editingTx}
           customCategories={customCategories}
+          wallets={wallets}
+          defaultWalletId={defaultActionWalletId}
           onClose={() => setTxModalVisible(false)}
           onSave={handleSaveTransaction}
           onDelete={handleDeleteTransaction}

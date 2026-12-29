@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
+import { Wallet } from '../types/finance';
 import {
   formatNumberInput,
   formatShortDateVi,
@@ -26,9 +27,16 @@ import { CalendarPickerModal } from './CalendarPickerModal';
 
 interface TopUpModalProps {
   visible: boolean;
-  currentBalance: number;
+  wallets: Wallet[];
+  walletBalances: Record<string, number>;
+  defaultWalletId: string;
   onClose: () => void;
-  onConfirmTopUp: (amount: number, note: string, date: string) => void;
+  onConfirmTopUp: (
+    amount: number,
+    note: string,
+    date: string,
+    walletId: string
+  ) => void;
   onResetAllData: () => void;
 }
 
@@ -43,11 +51,14 @@ const PRESET_AMOUNTS = [
 
 export const TopUpModal: React.FC<TopUpModalProps> = ({
   visible,
-  currentBalance,
+  wallets,
+  walletBalances,
+  defaultWalletId,
   onClose,
   onConfirmTopUp,
   onResetAllData,
 }) => {
+  const [selectedWalletId, setSelectedWalletId] = useState(defaultWalletId);
   const [amountStr, setAmountStr] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayKey());
@@ -57,14 +68,21 @@ export const TopUpModal: React.FC<TopUpModalProps> = ({
 
   useEffect(() => {
     if (visible) {
+      const validWallet =
+        wallets.find((w) => w.id === defaultWalletId)?.id ||
+        wallets[0]?.id ||
+        '';
+      setSelectedWalletId(validWallet);
       setAmountStr('');
       setNote('');
       setDate(getTodayKey());
       setConfirmReset(false);
       setErrorMsg('');
     }
-  }, [visible]);
+  }, [visible, defaultWalletId, wallets]);
 
+  const currentWallet = wallets.find((w) => w.id === selectedWalletId) || wallets[0];
+  const currentBalance = currentWallet ? walletBalances[currentWallet.id] || 0 : 0;
   const parsedAmount = parseNumberInput(amountStr);
   const today = getTodayKey();
   const yesterday = getRelativeDateKey(-1);
@@ -82,8 +100,15 @@ export const TopUpModal: React.FC<TopUpModalProps> = ({
       return;
     }
     triggerSuccessHaptic();
-    const cleanNote = note.trim() || 'Nạp thêm số dư mô phỏng vào ví';
-    onConfirmTopUp(parsedAmount, cleanNote, date);
+    const cleanNote =
+      note.trim() ||
+      `Nạp thêm số dư mô phỏng vào ${currentWallet?.name || 'ví'}`;
+    onConfirmTopUp(
+      parsedAmount,
+      cleanNote,
+      date,
+      currentWallet?.id || wallets[0]?.id
+    );
     onClose();
   };
 
@@ -118,9 +143,48 @@ export const TopUpModal: React.FC<TopUpModalProps> = ({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            <Text style={styles.fieldLabel}>Chọn ví muốn nạp</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.walletChipRow}
+            >
+              {wallets.map((w) => {
+                const active = w.id === selectedWalletId;
+                return (
+                  <TouchableOpacity
+                    key={w.id}
+                    style={[
+                      styles.walletChip,
+                      active && {
+                        borderColor: w.color,
+                        backgroundColor: w.bgColor,
+                      },
+                    ]}
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setSelectedWalletId(w.id);
+                    }}
+                  >
+                    <Ionicons name={w.icon} size={15} color={w.color} />
+                    <Text
+                      style={[
+                        styles.walletChipText,
+                        active && { color: w.color, fontWeight: '700' },
+                      ]}
+                    >
+                      {w.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
             <View style={styles.previewBox}>
               <View style={styles.previewCol}>
-                <Text style={styles.previewLabel}>Số dư hiện tại</Text>
+                <Text style={styles.previewLabel}>
+                  Số dư {currentWallet?.name || 'ví'}
+                </Text>
                 <Text style={styles.previewValue}>{formatVND(currentBalance)}</Text>
               </View>
               <Ionicons name="arrow-forward" size={18} color={COLORS.accent} />
@@ -375,6 +439,26 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     marginBottom: 16,
+  },
+  walletChipRow: {
+    gap: 8,
+    paddingBottom: 12,
+  },
+  walletChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  walletChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
   },
   previewCol: {
     flex: 1,

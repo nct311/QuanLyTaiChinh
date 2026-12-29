@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SHADOWS } from '../constants/theme';
 import { ALL_CATEGORIES } from '../constants/categories';
-import { Category, DayGroup, Transaction } from '../types/finance';
+import { Category, DayGroup, Transaction, Wallet } from '../types/finance';
 import { formatDateHeaderVi, formatVND } from '../utils/format';
 import { triggerLightHaptic } from '../utils/haptics';
 import { SwipeableTransactionRow } from './SwipeableTransactionRow';
@@ -11,6 +11,8 @@ import { SwipeableTransactionRow } from './SwipeableTransactionRow';
 interface TransactionListProps {
   dayGroups: DayGroup[];
   customCategories: Category[];
+  wallets: Wallet[];
+  selectedWalletId: string;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => void;
   onPressEmptyAdd: () => void;
@@ -19,6 +21,8 @@ interface TransactionListProps {
 export const TransactionList: React.FC<TransactionListProps> = ({
   dayGroups,
   customCategories,
+  wallets,
+  selectedWalletId,
   onEditTransaction,
   onDeleteTransaction,
   onPressEmptyAdd,
@@ -110,6 +114,13 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                   key={tx.id}
                   transaction={tx}
                   category={resolveCategory(tx.categoryId)}
+                  wallet={wallets.find((w) => w.id === tx.walletId)}
+                  toWallet={
+                    tx.toWalletId
+                      ? wallets.find((w) => w.id === tx.toWalletId)
+                      : undefined
+                  }
+                  selectedWalletId={selectedWalletId}
                   isLast={idx === group.transactions.length - 1}
                   isOpen={openRowId === tx.id}
                   onOpen={(id) => setOpenRowId(id)}
